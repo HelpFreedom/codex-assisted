@@ -2,9 +2,7 @@
 
 [Основная документация на русском](README.md)
 
-**Codex decides when to use the Z.ai assistant and which subtask to delegate.** Codex Assisted provides the local MCP server. While Z.ai handles the subtask through Claude Code, Codex continues the main task.
-
-**Codex learns from delegation outcomes.** It verifies the answer and records whether it was useful. The MCP server updates recommendations by task category, and Codex uses that experience in future decisions, including across sessions.
+Codex Assisted is a local MCP server that lets Codex and Z.ai work in parallel. Codex hands off a subtask, and the server runs Claude Code with Z.ai in the project directory. Codex continues the main task while the assistant works. Results and usefulness verdicts are stored in SQLite.
 
 ![Codex delegates through MCP, Claude Code uses Z.ai, and SQLite stores results and usefulness verdicts.](docs/assets/codex-assisted-workflow.png)
 
@@ -18,7 +16,7 @@
 
 ## When to delegate
 
-Good candidates include an independent review of a small area, a check of a specific hypothesis, regression investigation, test design, and implementation that can proceed independently. Codex weighs the expected benefit against the time it takes to verify the answer. For a subtask it chooses to delegate, Codex defines the objective, relevant files, and expected result.
+Codex decides when to call the assistant and what to hand off. It weighs the expected benefit against the time it takes to verify the answer. Good candidates include a focused code review, a hypothesis check, regression investigation, test design, and independent implementation work. For the selected subtask, Codex defines the objective, relevant files, and expected result.
 
 MCP returns a task ID when it accepts the request. A separate worker manages the Claude Code run, timeout, and cancellation. Results and execution diagnostics remain available after the client reconnects. When SQLite is temporarily locked, the worker saves the finished result in a private file for a subsequent request to recover.
 
@@ -77,13 +75,15 @@ Retrying the same submission with the same key in the same project and session r
 
 ## Journal and recommendations
 
+After checking an answer, Codex records whether it was useful. The MCP server uses those verdicts and execution failures to update its recommendations. Codex draws on that experience when deciding what to delegate next, including in new sessions.
+
 `ledger.sqlite` stores tasks, states, redacted results, verdicts, and recommendation changes. MCP `get_impact` and CLI `impact` support `limit` and `offset`. The lists are paginated, and aggregates cover the entire selected project or profile.
 
 ```bash
 .installed/bin/codex-assisted impact --project "$PWD" --limit 20
 ```
 
-Recommendations are computed per category from usefulness verdicts and failures among completed or failed executions. A category becomes `prefer_when_relevant` when it has at least three verdicts, at least two thirds of reviews are useful, and at most one third of executions fail. A failure rate of at least half across three or more executions yields `delegate_selectively`, even with few verdicts. A conclusive project recommendation takes priority, with profile-wide history as a fallback. Codex reads the advice from the status response and decides which tasks to delegate.
+Recommendations are computed per category from usefulness verdicts and failures among completed or failed executions. A category becomes `prefer_when_relevant` when it has at least three verdicts, at least two thirds of reviews are useful, and at most one third of executions fail. A failure rate of at least half across three or more executions yields `delegate_selectively`, even with few verdicts. A conclusive project recommendation takes priority, with profile-wide history as a fallback. Codex reads the advice through `get_assisted_status`.
 
 ## Configuration and access
 
