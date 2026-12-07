@@ -2,7 +2,9 @@
 
 [Основная документация на русском](README.md)
 
-Codex Assisted is a local MCP server that lets Codex delegate self-contained work to Z.ai and continue with the main task. A separate worker runs Claude Code in the project directory, saves the result, and makes it available by task ID. Reviewed results inform later delegation recommendations.
+**Codex decides when to use the Z.ai assistant and which subtask to delegate.** Codex Assisted provides the local MCP server. While Z.ai handles the subtask through Claude Code, Codex continues the main task.
+
+**Codex learns from delegation outcomes.** It verifies the answer and records whether it was useful. The MCP server updates recommendations by task category, and Codex uses that experience in future decisions, including across sessions.
 
 ![Codex delegates through MCP, Claude Code uses Z.ai, and SQLite stores results and usefulness verdicts.](docs/assets/codex-assisted-workflow.png)
 
@@ -16,7 +18,7 @@ Codex Assisted is a local MCP server that lets Codex delegate self-contained wor
 
 ## When to delegate
 
-Good candidates include an independent review of a small area, a check of a specific hypothesis, regression investigation, test design, and implementation that can proceed independently. Give the assistant the objective, project directory, relevant files, and what would count as a useful result. Codex checks the findings against the source or tests before using them.
+Good candidates include an independent review of a small area, a check of a specific hypothesis, regression investigation, test design, and implementation that can proceed independently. Codex weighs the expected benefit against the time it takes to verify the answer. For a subtask it chooses to delegate, Codex defines the objective, relevant files, and expected result.
 
 MCP returns a task ID when it accepts the request. A separate worker manages the Claude Code run, timeout, and cancellation. Results and execution diagnostics remain available after the client reconnects. When SQLite is temporarily locked, the worker saves the finished result in a private file for a subsequent request to recover.
 
@@ -46,15 +48,17 @@ The prefixed installation keeps its profile in `.installed/state`. To update, re
 
 ## First task
 
-For example, send this request in a Codex session with the MCP connected.
+Once MCP is connected, give Codex a task as usual.
 
-> Ask codex-assisted to review `assisted/journal.py` independently. Have it verify the thresholds for `prefer_when_relevant` and point to the test that checks what happens after a series of failures. Keep the delegated task read-only. Check the answer against the source and record a verdict.
+> Check how a series of failures affects the recommendations in `assisted/journal.py`. Verify the behavior against the tests and identify which boundary cases are covered.
 
-1. Call `get_assisted_status` with the absolute project path. Check local readiness and the relevant category recommendations.
-2. Call `submit_task` with `project`, a stable `session`, a `category`, a `task`, and an `idempotency_key` unique to this task. Use `files` and `acceptance` to add context. Keep the returned ID.
-3. Continue the main task. At a checkpoint, inspect the state with `task_status` or list ready IDs with `get_ready_findings`.
-4. For acknowledged delivery, set `reliable=true` with the same `session`. Read the result using `get_finding_details`. Include the processed ID in `ack_ids` in a subsequent `get_ready_findings` call. To recover from another session, specify the original session in `source_session`. An acknowledgement removes the ID from the original queue for all its readers.
-5. Verify the result. For a `completed` task, call `record_verdict` with `useful` or `not_useful` and concrete evidence. For a failed task, inspect `reason`, `exit_code`, and `error`.
+When Codex sees value in an independent check, it takes the following steps.
+
+1. Checks readiness and recommendations with `get_assisted_status`, passing the absolute project path.
+2. If it decides to delegate, calls `submit_task` with `project`, a stable `session`, a `category`, a `task`, and an `idempotency_key` unique to the task. It can add context through `files` and `acceptance` and keeps the returned ID.
+3. Continues the main task. At a checkpoint, checks the state with `task_status` or lists ready IDs with `get_ready_findings`.
+4. For acknowledged delivery, uses `reliable=true` with the same `session`, reads the result with `get_finding_details`, and includes the processed ID in `ack_ids` in a subsequent `get_ready_findings` call. To recover from another session, it specifies the original in `source_session`. An acknowledgement removes the ID from the original queue for all its readers.
+5. Verifies the answer against the source or tests. For a `completed` task, calls `record_verdict` with `useful` or `not_useful` and concrete evidence. For a failed task, checks `reason`, `exit_code`, and `error`.
 
 Retrying the same submission with the same key in the same project and session returns the original ID. Changing the parameters with an existing key returns `idempotency_conflict`. Submissions without a key create separate tasks. A cancellation can return `cancelling` while tracked processes are stopping.
 
