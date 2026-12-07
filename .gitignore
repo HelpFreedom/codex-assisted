@@ -1,0 +1,16 @@
+__pycache__/
+.venv/
+*.egg-info/
+build/
+dist/
+.installed/
+/.agents/
+/.aws/
+/.codex/
+/.claude/
+.env
+.env.*
+!.env.example
+coding-plan.key
+ledger.sqlite*
+pending-results/
